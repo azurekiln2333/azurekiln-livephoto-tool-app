@@ -50,7 +50,12 @@ app.*.map.json
 /.workbuddy-ai/
 /settings.json
 **/.dart_tool/
-**/build/
+/android/**/build/
+/ios/**/build/
+/linux/**/build/
+/macos/**/build/
+/ohos/**/build/
+/windows/**/build/
 **/coverage/
 **/node_modules/
 **/oh_modules/
