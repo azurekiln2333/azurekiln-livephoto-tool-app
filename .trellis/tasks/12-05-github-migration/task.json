@@ -16,11 +16,11 @@
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
-  "pr_url": null,
+  "pr_url": "https://github.com/azurekiln2333/azurekiln-livephoto-tool-app/pull/1",
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "Source preserved; cloud CI, signing routing and workspace handoff in progress. See evidence.md. Production signing awaits shared credentials.",
   "meta": {}
 }
