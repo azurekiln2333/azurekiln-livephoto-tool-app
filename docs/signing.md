@@ -1,63 +1,31 @@
-# OHOS signing facts
+# Signing and certificate alignment
 
-Read-only findings from the reference setup (`qflistudio-next` CI and the central
-private signer `qflistudio-release`). No credential was read, copied or printed.
-This repository holds no signing material and its workflows never sign.
+Production signing uses the same private `azurekiln2333/qflistudio-release` service as `qflistudio-next`. This public repository contains no signing keys. The existing application identifiers remain `com.example.livephoto`; migration does not rename the Android application or OHOS bundle.
 
-## What this repository's CI produces
+## Cloud build outputs
 
-`.github/workflows/ohos-ci.yml` builds the HAP with
-`flutter build hap --release --target-platform ohos-arm64 --no-codesign` and
-fails the job when a `*-signed.hap` or any `META-INF` signature entry appears.
-The artifact is `livephoto-<version>-ohos-arm64-unsigned.hap` with
-`BUILD_INFO.txt` and `SHA256SUMS`. It is a HAP, not an APP, and a device rejects
-it until it is signed.
-
-`ohos/build-profile.json5` is committed with `app.signingConfigs: []` and
-`products[0].signingConfig: "default"`, which names no key store on this machine.
-The CI working copy drops the stale `signingConfig` selection through
-`tool/ci/ohos_stage.py`; the committed file keeps its content.
-
-## What the central signer does (facts from `qflistudio-release`)
-
-| Fact | Value |
+| Target | Ordinary CI signing state |
 | --- | --- |
-| Signer repository | `azurekiln2333/qflistudio-release` (private), workflow `sign-release.yml`, manual `workflow_dispatch` only |
-| Invocation | `hap-sign-tool.jar sign-app -mode localSign -signAlg SHA256withECDSA`, then `verify-app` |
-| Key store | `release.p12`, alias and passwords from Actions secrets `OHOS_KEY_ALIAS`, `OHOS_KEYSTORE_PASSWORD`, `OHOS_KEY_PASSWORD`; base64 in `OHOS_P12_BASE64` |
-| Certificate | `release.cer`, base64 in `OHOS_CERT_BASE64` |
-| Profile | `release.p7b`, base64 in one `OHOS_PROFILE_*` secret per product |
-| Shared OHOS tools | `ohos-sdk.json`: `ErBWs/ohos-sdk` release `26.0.0.821`, `hap-sign-tool.jar` and `app_packing_tool.jar` from `command-line-tools/sdk/default/openharmony/toolchains/lib` |
-| Profile requirements | CMS-verified with `openssl cms -verify`; `type: release`; `app-distribution-type: app_gallery`; `bundle-info.bundle-name` must equal the app mapping |
-| Distribution limit | An `app_gallery` release profile is for AppGallery submission; such a package cannot be sideloaded to a device |
-| Artifact acquisition | The signer reads each source repository's `.github/release-artifacts.json` at the resolved commit and downloads a successful non-PR run's artifact; only attempt 1 is accepted |
-| Signature inputs | The signer only signs unsigned package containers; it validates `module.json`/`config.json` `app.bundleName`, rejects `app.debug: true`, and derives `-compatibleVersion` from the compiled `minAPIVersion` |
+| Android | Release APK signed with the runner's debug key |
+| Windows / Linux | Unsigned archive |
+| macOS | Ad-hoc code signature, without notarization |
+| iOS | Unsigned device release `.app` archive |
+| OHOS | Unsigned ARM64 HAP, checked for absence of signature entries |
 
-## What the same-certificate release path needs
+These states follow the reference build policy. Debug and ad-hoc signatures do not establish production certificate equality. No device installation or store acceptance is claimed by packaging workflows.
 
-1. Register this product in the signer's `apps.json` with the repository
-   `azurekiln2333/azurekiln-livephoto-tool-app`, its bundle name and a profile
-   secret name.
-2. That product's AppGallery release profile (`*Release.p7b`) must be issued for
-   that exact bundle name. A profile is bundle-bound, so a profile issued for
-   another product's bundle cannot sign this HAP.
-3. `.github/release-artifacts.json` in this repository must name
-   `ohos-ci.yml`, the artifact `livephoto-<version>-ohos-arm64` and the bundle
-   name, matching the workflow above.
-4. The signer's `OHOS_P12_BASE64`, `OHOS_CERT_BASE64`, `OHOS_KEY_ALIAS` and
-   password secrets are shared across products; these are already configured
-   for the existing products.
+## Shared production signer
 
-Items 1–3 are the remaining work. The bundle name in this app is
-`com.example.livephoto` (`ohos/AppScope/app.json5`), a Flutter example bundle and
-the same value as `android/app/build.gradle.kts` `applicationId`. A production
-release needs that identifier decided by the product owner before a profile is
-requested, because both the OHOS profile and the Android application ID are
-bound to it.
+`.github/release-artifacts.json` declares the Android handoff: `cloud-ci.yml`, artifact `livephoto-android`, and `livephoto-*-android.apk`. The central signer requires a successful non-PR run at the exact requested main commit, attempt 1, then verifies the APK application ID and replaces its debug signature using the shared Android release keystore. The central owner is registering app slug `livephoto` with `profileSecret: null` through a separate reviewed PR.
 
-## Android
+The central service owns certificate passwords, keys and signing operations. No per-product replacement certificate is generated here. Its shared Android credentials are `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, plus `RELEASE_GH_TOKEN` for source artifact access.
 
-`android/app/build.gradle.kts` signs `release` with `signingConfigs.getByName("debug")`.
-This matches the reference CI: ordinary builds produce a debug-key APK. Central
-release signing replaces it. No Android packaging job is part of this task, so
-the workflow above covers OHOS only.
+On 2026-12-05, an authenticated names-only GitHub secret query for `azurekiln2333/qflistudio-release` returned an empty list, independently confirmed by the central owner. Production signing and certificate fingerprint equality remain unverified. Registration and a source manifest do not replace the missing 0/5 credentials.
+
+## OHOS profile boundary
+
+`ohos-ci.yml` produces `livephoto-<version>-ohos-arm64-unsigned.hap` with `BUILD_INFO.txt` and `SHA256SUMS`. It does not produce an APP container. The runner staging step removes the stale local signing selection; source `ohos/build-profile.json5` remains unchanged.
+
+The shared OHOS signing identity uses `OHOS_P12_BASE64`, `OHOS_CERT_BASE64`, `OHOS_KEY_ALIAS`, `OHOS_KEYSTORE_PASSWORD` and `OHOS_KEY_PASSWORD`. An additional release profile must be issued for this exact bundle. A profile from `qflistudio-next` cannot be reused for `com.example.livephoto`. The central registry initially uses `profileSecret: null`, its supported Android-only mode.
+
+To enable OHOS production releases later, the central owner must provision the bundle-specific profile and shared credentials, produce the APP container required alongside the HAP by the current signer schema, and add the OHOS manifest mapping through a reviewed PR. The existing unsigned HAP remains available from cloud CI. Neither a signed HAP nor same-certificate acceptance has been recorded for this migration.
