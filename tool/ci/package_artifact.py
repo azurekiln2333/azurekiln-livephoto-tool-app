@@ -23,7 +23,7 @@ def main() -> None:
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise SystemExit('Packaging is restricted to GitHub-hosted Actions.')
     target = sys.argv[1]
-    version = re.search(r'^version:\s*(\S+)', Path('pubspec.yaml').read_text(), re.M).group(1)
+    version = re.search(r'^version:\s*(\S+)', Path('pubspec.yaml').read_text(encoding='utf-8'), re.M).group(1)
     output = Path('build/ci-artifacts') / target
     output.mkdir(parents=True, exist_ok=True)
     name = f'livephoto-{version}-{target}'
@@ -95,8 +95,8 @@ def main() -> None:
         digest, filename = line.rstrip('\n').split('  ', 1)
         if hashlib.sha256((output / filename).read_bytes()).hexdigest() != digest:
             raise SystemExit(f'Checksum mismatch: {filename}')
-    print((output / 'BUILD_INFO.txt').read_text())
-    print((output / 'SHA256SUMS').read_text())
+    print((output / 'BUILD_INFO.txt').read_text(encoding='utf-8'))
+    print((output / 'SHA256SUMS').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
