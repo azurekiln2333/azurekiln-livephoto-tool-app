@@ -184,6 +184,8 @@ jobs:
           set -euo pipefail
           bash tool/ci/ohos_flutter.sh "$OHOS_FLUTTER_ROOT" "$OHOS_FLUTTER_VERSION" "$OHOS_FLUTTER_COMMIT"
           echo "$OHOS_FLUTTER_ROOT/bin" >> "$GITHUB_PATH"
+          # First invocation bootstraps the tool and can print a welcome banner.
+          "$OHOS_FLUTTER_ROOT/bin/flutter" --version
           "$OHOS_FLUTTER_ROOT/bin/flutter" --version --machine > "$RUNNER_TEMP/flutter-version.json"
           dart_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["dartSdkVersion"].split()[0])' "$RUNNER_TEMP/flutter-version.json")"
           echo "OHOS_FLUTTER_DART_VERSION=$dart_version" >> "$GITHUB_ENV"
