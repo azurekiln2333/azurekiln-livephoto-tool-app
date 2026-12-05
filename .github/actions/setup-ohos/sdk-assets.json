@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "repository": "ErBWs/ohos-sdk",
+  "releaseId": 380949054,
+  "version": "26.0.0.821",
+  "apiLevel": "26",
+  "releaseImmutable": false,
+  "provenance": "GitHub release asset IDs, byte counts and SHA-256 digests were read through gh api. The committed digests below are the trust anchor; a checksum downloaded beside an archive is not.",
+  "platforms": {
+    "Linux-X64": {
+      "archive": "ohos-sdk-linux-amd64.tar.gz",
+      "parts": [
+        {"name": "ohos-sdk-linux-amd64.tar.gz.aa", "id": 540521089, "bytes": 1572864000, "sha256": "4321eb328558169e9531594139910a42b1c88057fb09f852be85ff2487e6adbc"},
+        {"name": "ohos-sdk-linux-amd64.tar.gz.ab", "id": 540521084, "bytes": 700317187, "sha256": "26e9ae251e761fbc9ec4e7ad780b5b291130e7824af2324167530941e11ad592"}
+      ]
+    }
+  }
+}
