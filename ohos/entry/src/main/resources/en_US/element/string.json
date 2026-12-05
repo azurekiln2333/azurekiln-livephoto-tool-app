@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Live Photo Studio entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Compose a photo and a video into a single live photo file"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Live Photo Studio"
+    },
+    {
+      "name": "reason_read_imagevideo",
+      "value": "Read the photo and video you pick to compose a live photo"
+    }
+  ]
+}

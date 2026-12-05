@@ -1,0 +1,104 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Local Flutter, editor and agent state
+.flutter
+.flutter_tool_state
+/.workbuddy-ai/
+/settings.json
+**/.dart_tool/
+**/build/
+**/coverage/
+**/node_modules/
+**/oh_modules/
+**/.hvigor/
+**/.gradle/
+**/.cxx/
+**/__pycache__/
+**/.pytest_cache/
+**/test-results/
+**/test-output/
+**/DerivedData/
+**/Pods/
+**/local.properties
+
+# Signing material and packaged output stay outside source control
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.p7b
+*.apk
+*.aab
+*.ipa
+*.hap
+*.appx
+*.msix
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+.env
+.env.*
+!*.example
+
+# Keep Trellis identity and Claude/Codex/Pi project integration tracked.
+/.trellis/.runtime/
+/.trellis/.current-task
+/.trellis/.template-hashes.json
+/.claude/settings.local.json
+/.claude/projects/
+/.claude/sessions/
+/.codex/sessions/
+/.codex/history.jsonl
+/.pi/sessions/
+/.pi/cache/
+/.pi/state/

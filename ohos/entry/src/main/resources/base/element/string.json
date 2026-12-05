@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "动态照片工坊主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "动态照片工坊：把照片与视频合成为单个动态照片文件"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "动态照片工坊"
+    },
+    {
+      "name": "reason_read_imagevideo",
+      "value": "用于读取您选择的照片和视频，合成为动态照片"
+    }
+  ]
+}
