@@ -16,7 +16,7 @@ These states follow the reference build policy. Debug and ad-hoc signatures do n
 
 ## Shared production signer
 
-`.github/release-artifacts.json` declares the Android handoff: `cloud-ci.yml`, artifact `livephoto-android`, and `livephoto-*-android.apk`. The central signer requires a successful non-PR run at the exact requested main commit, attempt 1, then verifies the APK application ID and replaces its debug signature using the shared Android release keystore. The central owner is registering app slug `livephoto` with `profileSecret: null` through a separate reviewed PR.
+`.github/release-artifacts.json` declares the Android handoff: `cloud-ci.yml`, artifact `livephoto-android`, and `livephoto-*-android.apk`. The central signer requires a successful non-PR run at the exact requested main commit, attempt 1, then verifies the APK application ID and replaces its debug signature using the shared Android release keystore. The central owner registered app slug `livephoto` with `profileSecret: null` through PR #10, merged as `7f4ba34a65dc8a812d1ca8fbec97dcbfb593e410`. PR Check `47511297094` and main Check `47511594805` both completed successfully on attempt 1. The registry and matching documentation map this source repository to `com.example.livephoto`; registration does not accept a source artifact or dispatch production signing.
 
 The central service owns certificate passwords, keys and signing operations. No per-product replacement certificate is generated here. Its shared Android credentials are `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, plus `RELEASE_GH_TOKEN` for source artifact access.
 
