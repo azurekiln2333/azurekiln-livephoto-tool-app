@@ -1,0 +1,366 @@
+name: OHOS cloud HAP
+
+# Builds an unsigned HarmonyOS HAP on a GitHub-hosted runner with the pinned
+# HarmonyOS command-line tools and the pinned Flutter OHOS fork, verifies the
+# container, and publishes a checksummed artifact with provenance facts.
+#
+# Every job runs in the cloud. Nothing here signs with a release certificate:
+# formal same-certificate signing is done by the central private repository
+# qflistudio-release, which this repository does not contact. The HAP is
+# unsigned and a device rejects it until it is signed.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ohos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The HarmonyOS fork predates the upstream arm64 desktop targets and only
+  # builds on x64 Linux.
+  OHOS_TOOLS_VERSION: "26.0.0.821"
+  OHOS_API_LEVEL: "26"
+  OHOS_NODE_VERSION: "24.14.1"
+  OHOS_FLUTTER_VERSION: "3.41.10-ohos-1.0.1"
+  OHOS_FLUTTER_COMMIT: "adaf911c35c9136a7d18fc424d714c9ec7724e60"
+  # Runner-local package cache and Flutter checkout.
+  PUB_CACHE: ${{ github.workspace }}/../pub-cache
+  OHOS_FLUTTER_ROOT: ${{ github.workspace }}/../flutter-ohos
+  # Bundle name compiled into the HAP; the inspection step compares it.
+  OHOS_BUNDLE_NAME: com.example.livephoto
+  OHOS_ABI: arm64-v8a
+  SIGNING_STATE: "unsigned (signed formal releases come from the private central signer; a device rejects this HAP)"
+
+jobs:
+  cloud-guard:
+    name: Require GitHub-hosted execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Assert the cloud runner context
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          test "${CI:-}" = true
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test -n "${GITHUB_RUN_ID:-}"
+          test -n "${GITHUB_SHA:-}"
+          test -n "${RUNNER_TEMP:-}"
+          test -d "${GITHUB_WORKSPACE:-}"
+          printf 'cloud_run=%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+
+  # Static checks that need no SDK. They also prove the helper scripts parse, so
+  # a syntax error fails in seconds instead of after a 30-minute toolchain setup.
+  helpers:
+    name: Verify OHOS helper scripts
+    needs: cloud-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Compile and shell-lint the helpers
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            tool/ci/ohos_stage.py tool/ci/ohos_inspect_hap.py tool/ci/ohos_package.py \
+            .github/actions/setup-ohos/ohos_sdk_install.py
+          for script in tool/ci/ohos_build_version.sh tool/ci/ohos_dart_constraint.sh \
+            tool/ci/ohos_flutter.sh .github/actions/setup-ohos/ohos_sdk_setup.sh; do
+            bash -n "$script"
+            echo "PASS syntax: $script"
+          done
+          command -v shellcheck > /dev/null || sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck tool/ci/ohos_build_version.sh tool/ci/ohos_dart_constraint.sh \
+            tool/ci/ohos_flutter.sh .github/actions/setup-ohos/ohos_sdk_setup.sh
+
+      - name: Read the app version and the Dart constraint
+        run: |
+          set -euo pipefail
+          version="$(bash tool/ci/ohos_build_version.sh pubspec.yaml)"
+          echo "app_version=$version"
+          bash tool/ci/ohos_dart_constraint.sh pubspec.yaml 3.11.5 || status=$?
+          test "${status:-0}" -eq 0
+
+  # The Flutter OHOS fork ships its own Dart. The product pubspec.yaml keeps its
+  # committed constraint; the runner copy is staged instead of the source.
+  ohos:
+    name: Build and verify unsigned OHOS HAP
+    needs: helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      hap-name: ${{ steps.package.outputs.hap-name }}
+      app-version: ${{ steps.version.outputs.app-version }}
+      artifact-name: ${{ steps.package.outputs.artifact-name }}
+    steps:
+      - name: Check out app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the command-line tools prerequisite
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libgl1-mesa-dev libstdc++6
+
+      # The Flutter OHOS tool resolves a HarmonyOS SDK during pub get, so the
+      # tools are installed before the framework and dependencies are used.
+      - name: Install the pinned HarmonyOS command-line tools
+        id: ohos-tools
+        uses: ./app/.github/actions/setup-ohos
+        with:
+          version: ${{ env.OHOS_TOOLS_VERSION }}
+          api-level: ${{ env.OHOS_API_LEVEL }}
+          node-version: ${{ env.OHOS_NODE_VERSION }}
+
+      - name: Verify the tools layout and API level
+        env:
+          TOOLS_SDK_VERSION: ${{ steps.ohos-tools.outputs.sdk-version }}
+          TOOLS_API_VERSION: ${{ steps.ohos-tools.outputs.api-version }}
+        run: |
+          set -euo pipefail
+          if [ "$TOOLS_API_VERSION" != "$OHOS_API_LEVEL" ]; then
+            echo "::error::setup-ohos reported API level '$TOOLS_API_VERSION', expected $OHOS_API_LEVEL"
+            exit 1
+          fi
+          if [ -z "${HOS_SDK_HOME:-}" ] || [ ! -d "$HOS_SDK_HOME" ]; then
+            echo "::error::setup-ohos exported no usable HOS_SDK_HOME ('${HOS_SDK_HOME:-}')"
+            exit 1
+          fi
+          sdk_pkg="$HOS_SDK_HOME/default/sdk-pkg.json"
+          if [ ! -f "$sdk_pkg" ]; then
+            echo "::error::Missing $sdk_pkg. The Flutter OHOS tool would find no HarmonyOS SDK."
+            exit 1
+          fi
+          for tool in ohpm hvigorw; do
+            if ! location="$(command -v "$tool")"; then
+              echo "::error::$tool is not on PATH after setup-ohos"
+              exit 1
+            fi
+            echo "$tool -> $location"
+          done
+          if [ -z "${DEVECO_SDK_HOME:-}" ]; then
+            echo "DEVECO_SDK_HOME=$HOS_SDK_HOME" >> "$GITHUB_ENV"
+          fi
+          node_actual="$(node --version)"
+          if [ "$node_actual" != "v$OHOS_NODE_VERSION" ]; then
+            echo "::error::node is $node_actual, expected v$OHOS_NODE_VERSION"
+            exit 1
+          fi
+          echo "PASS tools layout, API level $TOOLS_API_VERSION ($TOOLS_SDK_VERSION) and Node $node_actual"
+
+      - name: Install the pinned Flutter OHOS fork
+        working-directory: app
+        run: |
+          set -euo pipefail
+          bash tool/ci/ohos_flutter.sh "$OHOS_FLUTTER_ROOT" "$OHOS_FLUTTER_VERSION" "$OHOS_FLUTTER_COMMIT"
+          echo "$OHOS_FLUTTER_ROOT/bin" >> "$GITHUB_PATH"
+          # First invocation bootstraps the tool and can print a welcome banner.
+          "$OHOS_FLUTTER_ROOT/bin/flutter" --version
+          "$OHOS_FLUTTER_ROOT/bin/flutter" --version --machine > "$RUNNER_TEMP/flutter-version.json"
+          dart_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["dartSdkVersion"].split()[0])' "$RUNNER_TEMP/flutter-version.json")"
+          echo "OHOS_FLUTTER_DART_VERSION=$dart_version" >> "$GITHUB_ENV"
+          {
+            echo "flutter_version=$OHOS_FLUTTER_VERSION"
+            echo "flutter_commit=$OHOS_FLUTTER_COMMIT"
+            echo "flutter_dart_version=$dart_version"
+          } > "$RUNNER_TEMP/flutter-facts.txt"
+      - name: Read the app version
+        id: version
+        working-directory: app
+        run: |
+          set -euo pipefail
+          version="$(bash tool/ci/ohos_build_version.sh pubspec.yaml)"
+          echo "app-version=$version" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "PASS pubspec.yaml declares $version"
+
+      # The product pubspec.yaml keeps `sdk: ^3.11.5`, the Dart of its official
+      # Flutter. The fork ships an older Dart and pub refuses that constraint, so
+      # only the runner copy is relaxed. Nothing is committed; the step records
+      # the committed and staged digests, and asserts the product default is
+      # still in version control.
+      - name: Stage the runner copy for the fork toolchain
+        working-directory: app
+        run: |
+          set -euo pipefail
+          echoed_dart="${OHOS_FLUTTER_DART_VERSION:-}"
+          if ! printf '%s' "$echoed_dart" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            echoed_dart="$("$OHOS_FLUTTER_ROOT/bin/flutter" --version 2> /dev/null | sed -n 's/^Dart \([0-9][0-9.]*\).*/\1/p' | sed -n '1p' || true)"
+          fi
+          if ! printf '%s' "$echoed_dart" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::Cannot determine the Dart version of the fork; refusing to stage pubspec.yaml"
+            exit 1
+          fi
+          echo "Fork Dart: $echoed_dart"
+          python3 tool/ci/ohos_stage.py --app-root . --dart-version "$echoed_dart" \
+            --report "$RUNNER_TEMP/staging-facts.txt"
+          git --no-pager diff --stat -- pubspec.yaml ohos/build-profile.json5
+          if ! git show HEAD:pubspec.yaml | grep -q 'sdk: \^3.11.5'; then
+            echo "::error::The committed pubspec.yaml no longer declares the reviewed Dart constraint ^3.11.5"
+            exit 1
+          fi
+          echo "PASS product pubspec.yaml in version control is unchanged"
+
+      - name: Resolve dependencies
+        working-directory: app
+        run: |
+          set -euo pipefail
+          mkdir -p "$PUB_CACHE"
+          flutter --version
+          flutter config --no-analytics
+          flutter config --enable-ohos
+          flutter pub get
+
+      - name: Analyze
+        working-directory: app
+        run: |
+          set -euo pipefail
+          # The fork and upstream Flutter export different material symbols.
+          # Keep compatibility infos visible; warnings and errors stay fatal.
+          flutter analyze --no-pub
+
+      - name: Build the unsigned release HAP
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter build hap --release --target-platform ohos-arm64 --no-pub --no-codesign
+          hap=""
+          for candidate in build/ohos/hap/entry-default-unsigned.hap \
+            ohos/entry/build/default/outputs/default/entry-default-unsigned.hap \
+            $(find build/ohos ohos/entry/build -name '*-unsigned.hap' 2> /dev/null | sort || true); do
+            if [ -s "$candidate" ]; then
+              hap="$candidate"
+              break
+            fi
+          done
+          if [ -z "$hap" ]; then
+            found="$(find build/ohos ohos/entry/build -name '*.hap' 2> /dev/null | tr '\n' ' ' || true)"
+            echo "::error::flutter build hap produced no unsigned HAP. HAP files found: ${found:-none}"
+            exit 1
+          fi
+          # No signing material exists on the runner, so no signed HAP can exist.
+          signed="$(find build/ohos ohos/entry/build -name '*-signed.hap' 2> /dev/null | tr '\n' ' ' || true)"
+          if [ -n "$signed" ]; then
+            echo "::error::Unexpected signed HAP on a runner without signing material: $signed"
+            exit 1
+          fi
+          echo "HAP_PATH=$hap" >> "$GITHUB_ENV"
+          echo "PASS unsigned HAP at $hap"
+
+      - name: Show the Hvigor logs after a failed build
+        if: failure()
+        working-directory: app
+        run: |
+          for log in ohos/.hvigor/outputs/build-logs/*.log ohos/entry/build/*/outputs/*/build.log; do
+            if [ -f "$log" ]; then
+              echo "::group::$log (last 200 lines)"
+              tail -n 200 "$log"
+              echo "::endgroup::"
+            fi
+          done
+
+      - name: Inspect the HAP and record provenance facts
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 tool/ci/ohos_inspect_hap.py \
+            --hap "$HAP_PATH" --bundle "$OHOS_BUNDLE_NAME" --abi "$OHOS_ABI" \
+            --facts "$RUNNER_TEMP/hap-facts.txt"
+          {
+            cat "$RUNNER_TEMP/flutter-facts.txt"
+            echo "ohos_command_line_tools=$OHOS_TOOLS_VERSION"
+            echo "ohos_api_level=$OHOS_API_LEVEL"
+            echo "ohos_node_version=$OHOS_NODE_VERSION"
+            echo "ohos_native_abi=$OHOS_ABI"
+            cat "$RUNNER_TEMP/staging-facts.txt"
+            cat "$RUNNER_TEMP/hap-facts.txt"
+          } > "$RUNNER_TEMP/build-facts.txt"
+
+      - name: Stage the OHOS artifact
+        id: package
+        working-directory: app
+        run: |
+          set -euo pipefail
+          hap_name="livephoto-$APP_VERSION-ohos-arm64-unsigned.hap"
+          artifact="livephoto-$APP_VERSION-ohos-arm64"
+          opwd="$PWD"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "$opwd/$HAP_PATH" "$RUNNER_TEMP/package/$hap_name"
+          APP_VERSION="$APP_VERSION" python3 tool/ci/ohos_package.py \
+            --package "$RUNNER_TEMP/package/$hap_name" --package-name "$hap_name" \
+            --output "$opwd/build/ci-artifacts/$artifact" \
+            --target "$artifact" \
+            --signing "$SIGNING_STATE" \
+            --facts "$RUNNER_TEMP/build-facts.txt" \
+            --facts "$OHOS_TOOLCHAIN_FACTS"
+          {
+            echo "hap-name=$hap_name"
+            echo "artifact-name=$artifact"
+          } >> "$GITHUB_OUTPUT"
+          echo "PASS artifact directory build/ci-artifacts/$artifact"
+
+      - name: Upload the OHOS artifact
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.artifact-name }}
+          path: app/build/ci-artifacts/${{ steps.package.outputs.artifact-name }}/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+          compression-level: 0
+
+      - name: Summarize the OHOS artifact
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Unsigned OHOS release HAP"
+            echo
+            echo "[Download livephoto-ohos-arm64]($ARTIFACT_URL)"
+            echo
+            echo "Contents: ${{ steps.package.outputs.hap-name }}, BUILD_INFO.txt and SHA256SUMS."
+            echo
+            echo "Flutter: $OHOS_FLUTTER_VERSION ($OHOS_FLUTTER_COMMIT). Tools: HarmonyOS command-line tools"
+            echo "$OHOS_TOOLS_VERSION, API $OHOS_API_LEVEL, Node $OHOS_NODE_VERSION. The tools are a third-party"
+            echo 'redistribution from the ErBWs/ohos-sdk release, not an official Huawei channel.'
+            echo
+            echo "Staging: the runner copy relaxed only pubspec.yaml environment.sdk for the fork's Dart,"
+            echo "and dropped local signing entries from ohos/build-profile.json5. The committed files are unchanged."
+            echo
+            echo "Signing: $SIGNING_STATE."
+            echo "Validation: analyze, ZIP entries and CRCs, bundle name, the $OHOS_ABI ABI set, AArch64 engine"
+            echo 'libraries and the absence of signature entries. No device install or launch was attempted.'
+            echo 'Retention: 14 days. This is a HAP, not an APP package or a store release.'
+          } >> "$GITHUB_STEP_SUMMARY"
+

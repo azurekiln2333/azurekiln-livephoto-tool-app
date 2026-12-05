@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "branch": "main",
+  "android": {
+    "workflow": "cloud-ci.yml",
+    "artifact": "livephoto-android",
+    "files": [
+      "livephoto-*-android.apk"
+    ],
+    "applicationId": "com.example.livephoto"
+  }
+}

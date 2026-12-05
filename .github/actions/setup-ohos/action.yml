@@ -1,0 +1,56 @@
+name: 'Setup pinned HarmonyOS command-line tools'
+description: >-
+  Download the reviewed HarmonyOS command-line tools, verify every archive part
+  against a committed SHA-256 and byte count, and export the SDK, NDK and Node
+  locations the Flutter OHOS tool reads. GitHub-hosted Linux x64 only.
+
+inputs:
+  version:
+    description: 'Reviewed tools release. Only 26.0.0.821 is accepted.'
+    required: true
+  api-level:
+    description: 'Required installed API level. Only 26 is accepted.'
+    required: true
+  node-version:
+    description: 'Exact Node runtime for Hvigor. Only 24.14.1 is accepted.'
+    required: true
+
+outputs:
+  sdk-version:
+    description: 'Installed SDK metadata version, not the archive release version.'
+    value: ${{ steps.sdk.outputs.sdk-version }}
+  api-version:
+    description: 'Installed SDK API level, verified from sdk-pkg.json.'
+    value: ${{ steps.sdk.outputs.api-version }}
+  sdk-home:
+    description: 'Installed HarmonyOS SDK home (HOS_SDK_HOME).'
+    value: ${{ steps.sdk.outputs.sdk-home }}
+  node-home:
+    description: 'Exact Node home Hvigor runs on (NODE_HOME).'
+    value: ${{ steps.sdk.outputs.node-home }}
+  facts-path:
+    description: 'Toolchain identity report, appended to BUILD_INFO.txt.'
+    value: ${{ steps.sdk.outputs.facts-path }}
+
+runs:
+  using: composite
+  steps:
+    # The runner image ships several Node versions. Hvigor honours NODE_HOME,
+    # so select the interpreter explicitly instead of inheriting PATH order.
+    - name: Select the exact Node runtime
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        check-latest: false
+
+    - name: Install and verify the reviewed SDK
+      id: sdk
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OHOS_TOOLS_VERSION: ${{ inputs.version }}
+        OHOS_API_LEVEL: ${{ inputs.api-level }}
+        OHOS_NODE_VERSION: ${{ inputs.node-version }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/ohos_sdk_setup.sh" \
+          -v "$OHOS_TOOLS_VERSION" -a "$OHOS_API_LEVEL" -n "$OHOS_NODE_VERSION"
